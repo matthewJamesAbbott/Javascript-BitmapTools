@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Bitmap Tools Drag-and-Drop Demo</title>
+  <style>
+    body { font-family: sans-serif; margin: 2em; }
+    #drop-area {
+      border: 2px dashed #aaa;
+      border-radius: 12px;
+      padding: 2em;
+      text-align: center;
+      color: #666;
+      margin-bottom: 1em;
+    }
+    canvas { margin: 1em 0; border: 1px solid #ccc; }
+    .hidden { display: none; }
+    #controls { margin-bottom: 1em; }
+  </style>
+</head>
+<body>
+  <h1>Bitmap Tools Drag-and-Drop Demo</h1>
+  <div id="drop-area">
+    <p>Drag and drop an image here, or <input type="file" id="fileInput" accept="image/*">.</p>
+  </div>
+  <div id="controls">
+    <label for="toolSelect">Choose a tool:</label>
+    <select id="toolSelect">
+      <option value="blur">Box Blur</option>
+      <option value="rotate">Rotate 45°</option>
+      <option value="scale">Scale 0.5x</option>
+      <option value="quantize">Quantize (4 colors)</option>
+      <option value="dither">Dither (4 colors)</option>
+      <option value="sharpen">Sharpen</option>
+      <option value="edge">Edge Detect</option>
+    </select>
+    <button id="processBtn">Process Image</button>
+  </div>
+  <div>
+    <h3>Original:</h3>
+    <canvas id="canvasOriginal"></canvas>
+    <h3>Processed:</h3>
+    <canvas id="canvasProcessed"></canvas>
+  </div>
+  <script type="module">
+    // Import your modular bitmap tools (paths may need adjustment)
+    import { Pixel, createBmpArray } from './BitmapBoxBlur.js';
+    import { BitmapBoxBlur } from './BitmapBoxBlur.js';
+    import { BitmapRotate } from './BitmapRotate.js';
+    import { BitmapScale } from './BitmapScale.js';
+    import { BitmapQuantize } from './BitmapQuantize.js';
+    import { BitmapDither } from './BitmapDither.js';
+    import { BitmapSharpen } from './BitmapSharpen.js';
+    import { BitmapEdgeDetect } from './BitmapEdgeDetect.js';
+
+    // Utility: Convert ImageData to bmpArray
+    function imageDataToBmpArray(imageData) {
+      const { width, height, data } = imageData;
+      const bmp = [];
+      for (let y = 0; y < height; y++) {
+        bmp[y] = [];
+        for (let x = 0; x < width; x++) {
+          const idx = (y * width + x) * 4;
+          bmp[y][x] = new Pixel(data[idx], data[idx + 1], data[idx + 2]);
+        }
+      }
+      return [bmp]; // single chunk
+    }
+
+    // Utility: Convert bmpArray back to ImageData
+    function bmpArrayToImageData(bmpArray, imageData) {
+      const bmp = bmpArray[0]; // single chunk
+      const { width, height } = imageData;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const idx = (y * width + x) * 4;
+          const px = bmp[y][x];
+          imageData.data[idx] = px.getRedByte();
+          imageData.data[idx + 1] = px.getGreenByte();
+          imageData.data[idx + 2] = px.getBlueByte();
+          imageData.data[idx + 3] = 255;
+        }
+      }
+      return imageData;
+    }
+
+    // Setup drag and drop and file input
+    const dropArea = document.getElementById('drop-area');
+    const fileInput = document.getElementById('fileInput');
+    const canvasOriginal = document.getElementById('canvasOriginal');
+    const canvasProcessed = document.getElementById('canvasProcessed');
+    let imageDataOriginal = null;
+
+    function handleFile(file) {
+      const img = new Image();
+      img.onload = () => {
+        canvasOriginal.width = img.width;
+        canvasOriginal.height = img.height;
+        canvasProcessed.width = img.width;
+        canvasProcessed.height = img.height;
+        const ctx = canvasOriginal.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        imageDataOriginal = ctx.getImageData(0, 0, img.width, img.height);
+        // Clear processed canvas
+        canvasProcessed.getContext('2d').clearRect(0, 0, img.width, img.height);
+      };
+      img.src = URL.createObjectURL(file);
+    }
+
+    dropArea.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropArea.style.borderColor = "#00f";
+    });
+
+    dropArea.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      dropArea.style.borderColor = "#aaa";
+    });
+
+    dropArea.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropArea.style.borderColor = "#aaa";
+      const files = e.dataTransfer.files;
+      if (files.length > 0) {
+        handleFile(files[0]);
+      }
+    });
+
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files.length > 0) {
+        handleFile(e.target.files[0]);
+      }
+    });
+
+    // Tool selection and processing
+    document.getElementById('processBtn').addEventListener('click', () => {
+      if (!imageDataOriginal) {
+        alert("Please load an image first!");
+        return;
+      }
+      const tool = document.getElementById('toolSelect').value;
+      let processedBmpArray;
+      const bmpArray = imageDataToBmpArray(imageDataOriginal);
+      const w = imageDataOriginal.width, h = imageDataOriginal.height;
+
+      switch (tool) {
+        case 'blur':
+          processedBmpArray = new BitmapBoxBlur().use(0, 0, bmpArray);
+          break;
+        case 'rotate':
+          processedBmpArray = new BitmapRotate().use(0, Math.PI / 4, bmpArray); // 45°
+          break;
+        case 'scale':
+          processedBmpArray = new BitmapScale().use(0, 0.5, bmpArray);
+          break;
+        case 'quantize':
+          processedBmpArray = new BitmapQuantize().use(4, 0, bmpArray);
+          break;
+        case 'dither':
+          processedBmpArray = new BitmapDither().use(4, 0, bmpArray);
+          break;
+        case 'sharpen':
+          processedBmpArray = new BitmapSharpen().use(0, 0, bmpArray);
+          break;
+        case 'edge':
+          processedBmpArray = new BitmapEdgeDetect().use(100, 0, bmpArray);
+          break;
+        default:
+          processedBmpArray = bmpArray;
+      }
+
+      // Prepare output dimensions for rotate/scale
+      let outW = w, outH = h;
+      if (tool === 'rotate') {
+        outW = processedBmpArray[0][0].length;
+        outH = processedBmpArray[0].length;
+        canvasProcessed.width = outW;
+        canvasProcessed.height = outH;
+      }
+      if (tool === 'scale') {
+        outW = processedBmpArray[0][0].length;
+        outH = processedBmpArray[0].length;
+        canvasProcessed.width = outW;
+        canvasProcessed.height = outH;
+      }
+
+      // Create output ImageData
+      const ctxProcessed = canvasProcessed.getContext('2d');
+      const outImageData = ctxProcessed.createImageData(outW, outH);
+      bmpArrayToImageData(processedBmpArray, outImageData);
+      ctxProcessed.putImageData(outImageData, 0, 0);
+    });
+  </script>
+</body>
+</html>
